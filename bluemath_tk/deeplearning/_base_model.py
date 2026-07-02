@@ -336,6 +336,143 @@ class BaseDeepLearningModel(BlueMathModel):
 
         return np.concatenate(encodings, axis=0)
 
+    def _get_reconstruction_target(self, X: np.ndarray) -> np.ndarray:
+        """Return the default reconstruction target for an input array.
+
+        Standard autoencoders reconstruct their input directly. Sequence-to-frame
+        autoencoders can override this hook to use a different default target.
+        """
+        return X
+
+    def reconstruction_error(
+        self,
+        X: np.ndarray,
+        y: Optional[np.ndarray] = None,
+        metric: str = "mse",
+        reduction: str = "sample",
+        batch_size: int = 64,
+        verbose: int = 0,
+    ) -> np.ndarray:
+        """Compute reconstruction error for a fitted autoencoder-like model.
+
+        Parameters
+        ----------
+        X : np.ndarray
+            Input data.
+        y : np.ndarray, optional
+            Reconstruction target. If None, uses ``_get_reconstruction_target(X)``.
+        metric : {"mse", "mae", "rmse"}, optional
+            Error metric. Default is "mse".
+        reduction : {"sample", "mean", "sum", "none"}, optional
+            Error reduction. "sample" returns one error per sample. "mean" and
+            "sum" reduce the sample errors to a scalar. "none" returns the
+            elementwise error array. Default is "sample".
+        batch_size : int, optional
+            Prediction batch size. Default is 64.
+        verbose : int, optional
+            Verbosity passed to ``predict``. Default is 0.
+
+        Returns
+        -------
+        np.ndarray or float
+            Reconstruction error according to the requested reduction.
+        """
+        metric = metric.lower()
+        reduction = reduction.lower()
+
+        if metric not in {"mse", "mae", "rmse"}:
+            raise ValueError("metric must be one of {'mse', 'mae', 'rmse'}")
+        if reduction not in {"sample", "mean", "sum", "none"}:
+            raise ValueError("reduction must be one of {'sample', 'mean', 'sum', 'none'}")
+
+        target = self._get_reconstruction_target(X) if y is None else y
+        prediction = self.predict(X, batch_size=batch_size, verbose=verbose)
+
+        if prediction.shape != target.shape:
+            raise ValueError(
+                "Prediction and target shapes do not match. "
+                f"prediction.shape={prediction.shape}, target.shape={target.shape}"
+            )
+
+        diff = prediction - target
+
+        if metric == "mae":
+            elementwise_error = np.abs(diff)
+        elif metric == "rmse":
+            elementwise_error = diff**2
+        else:
+            elementwise_error = diff**2
+
+        if reduction == "none":
+            if metric == "rmse":
+                return np.sqrt(elementwise_error)
+            return elementwise_error
+
+        if elementwise_error.ndim <= 1:
+            sample_errors = elementwise_error
+        else:
+            axes = tuple(range(1, elementwise_error.ndim))
+            sample_errors = np.mean(elementwise_error, axis=axes)
+
+        if metric == "rmse":
+            sample_errors = np.sqrt(sample_errors)
+
+        if reduction == "sample":
+            return sample_errors
+        if reduction == "mean":
+            return float(np.mean(sample_errors))
+        return float(np.sum(sample_errors))
+
+    def evaluate_reconstruction(
+        self,
+        X: np.ndarray,
+        y: Optional[np.ndarray] = None,
+        metric: str = "mse",
+        batch_size: int = 64,
+        verbose: int = 0,
+    ) -> Dict[str, float]:
+        """Return summary statistics for reconstruction error.
+
+        Parameters
+        ----------
+        X : np.ndarray
+            Input data.
+        y : np.ndarray, optional
+            Reconstruction target. If None, uses ``_get_reconstruction_target(X)``.
+        metric : {"mse", "mae", "rmse"}, optional
+            Error metric. Default is "mse".
+        batch_size : int, optional
+            Prediction batch size. Default is 64.
+        verbose : int, optional
+            Verbosity passed to ``predict``. Default is 0.
+
+        Returns
+        -------
+        Dict[str, float]
+            Summary with mean, standard deviation, median, min, max and number of
+            samples.
+        """
+        sample_errors = np.asarray(
+            self.reconstruction_error(
+                X,
+                y=y,
+                metric=metric,
+                reduction="sample",
+                batch_size=batch_size,
+                verbose=verbose,
+            )
+        )
+
+        return {
+            "metric": metric.lower(),
+            "n_samples": int(sample_errors.shape[0]),
+            "mean": float(np.mean(sample_errors)),
+            "std": float(np.std(sample_errors)),
+            "median": float(np.median(sample_errors)),
+            "min": float(np.min(sample_errors)),
+            "max": float(np.max(sample_errors)),
+        }
+
     def save_pytorch_model(self, model_path: str, **kwargs):
         """
         Save the PyTorch model to a file.

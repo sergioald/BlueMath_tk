@@ -1095,6 +1095,15 @@ class ConvLSTMAutoencoder(BaseDeepLearningModel):
             **kwargs,
         )
 
+    def _get_reconstruction_target(self, X: np.ndarray) -> np.ndarray:
+        """Use the last frame as the default reconstruction target."""
+        if X.ndim != 5:
+            raise ValueError(
+                "ConvLSTMAutoencoder expects 5D input "
+                "(n_samples, seq_len, C, H, W)."
+            )
+        return X[:, -1]
+
     def _build_model(self, input_shape: Tuple, **kwargs) -> nn.Module:
         """Build the ConvLSTM autoencoder model."""
         # Parse input shape: (n_samples, seq_len, C, H, W) - channels-first format
@@ -1375,6 +1384,15 @@ class HybridConvLSTMTransformerAutoencoder(BaseDeepLearningModel):
             verbose=verbose,
             **kwargs,
         )
+
+    def _get_reconstruction_target(self, X: np.ndarray) -> np.ndarray:
+        """Use the last frame as the default reconstruction target."""
+        if X.ndim != 5:
+            raise ValueError(
+                "HybridConvLSTMTransformerAutoencoder expects 5D input "
+                "(n_samples, seq_len, C, H, W)."
+            )
+        return X[:, -1]
 
     def _build_model(self, input_shape: Tuple, **kwargs) -> nn.Module:
         """Build the hybrid autoencoder model."""
